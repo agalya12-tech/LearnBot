@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LearnBot</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    /* ───── Dark mode hook ───── */
+    function useDark() {
+      const [dark, setDark] = useState(() =>
+        localStorage.getItem('theme') === 'dark' ||
+        (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches)
+      );
+      useEffect(() => {
+        document.documentElement.classList.toggle('dark', dark);
+        localStorage.setItem('theme', dark ? 'dark' : 'light');
+      }, [dark]);
+      return [dark, () => setDark(d => !d)];
+    }
+
+    /* ───── Sidebar / Navbar ───── */
+    const PAGES = [
+      { id: 'chat',      label: 'Chat',         icon: '💬' },
+      { id: 'quiz',      label: 'Quiz',          icon: '🧠' },
+      { id: 'flashcards',label: 'Flashcards',   icon: '🃏' },
+      { id: 'slides',    label: 'Slides',        icon: '📊' },
+      { id: 'upload',    label: 'Analyze File',  icon: '📄' },
+      { id: 'resume',    label: 'Resume',        icon: '📋' },
+      { id: 'progress',  label: 'Progress',      icon: '📈' },
+    ];
+
+    function Navbar({ page, setPage }) {
+      const [dark, toggleDark] = useDark();
+      return (
+        <nav className="sidebar">
+          <div className="sidebar-brand">
+            <div className="brand-icon">L</div>
+            <div>
+              <div className="brand-name">LearnBot</div>
+              <div className="brand-sub">Free learning tool</div>
+            </div>
+          </div>
+          <div className="sidebar-nav">
+            {PAGES.map(p => (
+              <button key={p.id} className={`nav-btn${page === p.id ? ' active' : ''}`} onClick={() => setPage(p.id)}>
+                <span className="nav-icon">{p.icon}</span>
+                <span>{p.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="sidebar-footer">
+            <button className="dark-toggle" onClick={toggleDark}>
+              <span>{dark ? '🌙 Dark mode' : '☀️ Light mode'}</span>
+              <span className={`toggle-track${dark ? ' on' : ''}`}>
+                <span className="toggle-thumb" />
+              </span>
+            </button>
+            <div className="sidebar-credit">Powered by Wikipedia &amp; DuckDuckGo<br />No AI · No API key</div>
+          </div>
+        </nav>
+      );
+    }
+
+    /* ───── CHAT PAGE ───── */
+    function Chat() {
+      const [sessionId, setSessionId] = useState(null);
+      const [messages, setMessages] = useState([]);
+      const [input, setInput] = useState('');
+      const [loading, setLoading] = useState(false);
+      const bottomRef = useRef(null);
+
+      const TOPICS = [
+        { label: 'Black holes', emoji: '🕳️' }, { label: 'DNA & Genetics', emoji: '🧬' },
+        { label: 'The Internet', emoji: '🌐' }, { label: 'Climate change', emoji: '🌍' },
+        { label: 'Photosynthesis', emoji: '🌿' }, { label: 'Quantum physics', emoji: '⚛️' },
+        { label: 'Evolution', emoji: '🦎' }, { label: 'The Moon', emoji: '🌕' },
+        { label: 'Artificial intelligence', emoji: '🤖' }, { label: 'Vaccines', emoji: '💉' },
+      ];
+
+      useEffect(() => {
+        fetch('/api/bot/sessions', { method: 'POST' })
+          .then(r => r.json()).then(d => setSessionId(d.id)).catch(() => {});
+      }, []);
+
+      useEffect(() => {
+        bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, [messages, loading]);
+
+      async function send(text) {
+        const q = text.trim();
+        if (!q || !sessionId || loading) return;
+        setInput('');
+        setMessages(m => [...m, { role: 'user', content: q }]);
+        setLoading(true);
+        try {
+          const res = await fetch(`/api/bot/sessions/${sessionId}/messages`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: q }),
+          });
+          const data = await res.json();
+          setMessages(m => [...m, {
+            role: 'bot',
+            content: data.botMessage.content,
+            source: data.botMessage.source,
+            sourceUrl: data.botMessage.sourceUrl,
+          }]);
+        } catch { setMessages(m => [...m, { role: 'bot', content: 'Network error. Please try again.' }]); }
+        finally { setLoading(false); }
+      }
+
+      const hasMessages = messages.length > 0;
+      return (
+        <div className="chat-page">
+          <div className="chat-header">
+            <div className="chat-header-left">
+              <div className="chat-logo">L</div>
+              <div>
+                <div className="chat-title">LearnBot</div>
+                <div className="chat-sub">Powered by Wikipedia &amp; DuckDuckGo</div>
+              </div>
+            </div>
+            <span className="badge">● Free &amp; no sign-in needed</span>
+          </div>
+
+          {!hasMessages ? (
+            <div className="chat-welcome">
+              <div className="chat-welcome-icon">🎓</div>
+              <h2>What do you want to learn today?</h2>
+              <p>Ask me anything — science, history, technology, or any topic you're curious about.</p>
+              <div className="chips">
+                {TOPICS.map(t => (
+                  <button key={t.label} className="chip" onClick={() => send(`What is ${t.label}?`)}>
+                    {t.emoji} {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="chat-messages">
+              {messages.map((m, i) => (
+                <div key={i} className={`message ${m.role}`}>
+                  <div className="message-bubble">{m.content}</div>
+                  {m.role === 'bot' && m.source && (
+                    <div className="message-source">
+                      Source: {m.sourceUrl
+                        ? <a href={m.sourceUrl} target="_blank" rel="noreferrer">{m.source}</a>
+                        : <span>{m.source}</span>}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {loading && (
+                <div className="message bot">
+                  <div className="message-bubble">
+                    <div className="typing-dot"><span/><span/><span/></div>
+                  </div>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          )}
+
+          <div className="chat-input-area">
+            <div className="chat-input-row">
+              <input className="input" value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && send(input)}
+                placeholder="Ask anything you want to learn..."
+                disabled={!sessionId} />
+              <button className="send-btn" onClick={() => send(input)} disabled={!input.trim() || !sessionId || loading}>➤</button>
+            </div>
+            <div className="chat-hint">Answers sourced from Wikipedia &amp; DuckDuckGo — no AI, no API key required</div>
+          </div>
+        </div>
+      );
+    }
+
+    /* ───── QUIZ PAGE ───── */
+    function Quiz() {
+      const [topic, setTopic] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [quiz, setQuiz] = useState(null);
+      const [idx, setIdx] = useState(0);
+      const [answers, setAnswers] = useState([]);
+      const [selected, setSelected] = useState(null);
+      const [results, setResults] = useState(null);
+      const [error, setError] = useState('');
+
+      async function startQuiz() {
+        if (!topic.trim()) return;
+        setLoading(true); setError(''); setQuiz(null); setResults(null); setAnswers([]); setIdx(0); setSelected(null);
+        try {
+          const res = await fetch('/api/quiz/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic }) });
+          const data = await res.json();
+          if (!res.ok) { setError(data.error || 'Failed to generate quiz.'); return; }
+          setQuiz(data);
+        } catch { setError('Network error.'); }
+        finally { setLoading(false); }
+      }
+
+      function pick(opt) {
+        if (selected !== null) return;
+        setSelected(opt);
+      }
+
+      async function next() {
+        if (selected === null || !quiz) return;
+        const newAns = [...answers, selected];
+        setAnswers(newAns); setSelected(null);
+        if (idx + 1 >= quiz.questions.length) {
+          setLoading(true);
+          try {
+            const res = await fetch(`/api/quiz/${quiz.id}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: newAns }) });
+            setResults(await res.json());
+          } catch { setError('Submit failed.'); }
+          finally { setLoading(false); }
+        } else { setIdx(idx + 1); }
+      }
+
+      const q = quiz?.questions[idx];
+      const SAMPLES = ['Photosynthesis', 'World War II', 'Black holes', 'DNA', 'Python programming'];
+
+      return (
+        <div className="page-scroll">
+          <div className="page-inner">
+            <div className="page-header">
+              <div className="page-title">Quiz Generator</div>
+              <div className="page-desc">Enter any topic to get a quiz generated from Wikipedia.</div>
+            </div>
+
+            {!quiz && !results && (
+              <div className="card mb16">
+                <label>Topic</label>
+                <div className="input-row mb8">
+                  <input className="input" value={topic} onChange={e => setTopic(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && startQuiz()}
+                    placeholder="e.g. World War II, Photosynthesis, Bitcoin..." />
+                  <button className="btn btn-primary" onClick={startQuiz} disabled={loading || !topic.trim()}>
+                    {loading ? 'Generating…' : 'Generate Quiz'}
+                  </button>
+                </div>
+                {error && <div className="error-msg">{error}</div>}
+                <div className="chips">
+                  {SAMPLES.map(s => <button key={s} className="chip" onClick={() => setTopic(s)}>{s}</button>)}
+                </div>
+              </div>
+            )}
+
+            {quiz && !results && q && (
+              <div>
+                <div className="quiz-progress">
+                  <span>Question {idx + 1} of {quiz.total}</span>
+                  <span>{quiz.article_title}</span>
+                </div>
+                <div className="progress-bar-track mb16"><div className="progress-bar-fill" style={{ width: `${(idx / quiz.total) * 100}%` }} /></div>
+                <div className="card">
+                  <div className="quiz-question">{q.question}</div>
+                  <div className="quiz-options">
+                    {['True', 'False'].map(opt => {
+                      let cls = 'quiz-opt';
+                      if (selected !== null) {
+                        cls += ' answered';
+                        if (opt === q.answer) cls += ' correct';
+                        else if (opt === selected) cls += ' wrong';
+                      }
+                      return <button key={opt} className={cls} onClick={() => pick(opt)}>{opt}</button>;
+                    })}
+                  </div>
+                  {selected && (
+                    <div className={`quiz-explanation ${selected === q.answer ? 'correct' : 'wrong'}`}>
+                      <strong>{selected === q.answer ? 'Correct! ✅' : 'Incorrect ❌'}</strong> &nbsp;{q.explanation}
+                    </div>
+                  )}
+                  {selected && (
+                    <button className="btn btn-primary btn-full" onClick={next}>
+                      {idx + 1 >= quiz.total ? 'See Results' : 'Next Question →'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {results && (
+              <div>
+                <div className="card mb16" style={{ textAlign: 'center', padding: 32 }}>
+                  <div className="score-big">{results.percentage}%</div>
+                  <div className="score-label">{results.score}/{results.total} Correct</div>
+                  <div className="score-sub">
+                    {results.percentage >= 80 ? 'Excellent work!' : results.percentage >= 60 ? 'Good job! Review the misses.' : 'Keep studying!'}
+                  </div>
+                  <button className="btn btn-primary" onClick={() => { setQuiz(null); setResults(null); setTopic(''); }}>Try Another Quiz</button>
+                </div>
+                {results.results.map((r, i) => (
+                  <div key={i} className={`result-item ${r.correct ? 'correct' : 'wrong'}`}>
+                    <span className="result-icon">{r.correct ? '✅' : '❌'}</span>
+                    <div>
+                      <div className="result-q">{r.question}</div>
+                      {!r.correct && <div className="result-exp">Your answer: <strong>{r.your_answer}</strong> · Correct: <strong>{r.correct_answer}</strong></div>}
+                      <div className="result-exp">{r.explanation}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ───── FLASHCARDS PAGE ───── */
+    function Flashcards() {
+      const [topic, setTopic] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [deck, setDeck] = useState(null);
+      const [idx, setIdx] = useState(0);
+      const [flipped, setFlipped] = useState(false);
+      const [finished, setFinished] = useState(false);
+      const [error, setError] = useState('');
+
+      async function generate() {
+        if (!topic.trim()) return;
+        setLoading(true); setError(''); setDeck(null); setIdx(0); setFlipped(false); setFinished(false);
+        try {
+          const res = await fetch('/api/flashcards/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic }) });
+          const data = await res.json();
+          if (!res.ok) { setError(data.error || 'Failed.'); return; }
+          setDeck(data);
+        } catch { setError('Network error.'); }
+        finally { setLoading(false); }
+      }
+
+      async function markAndNext(known) {
+        if (!deck) return;
+        const card = deck.cards[idx];
+        fetch(`/api/flashcards/card/${card.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ known }) });
+        const updated = deck.cards.map(c => c.id === card.id ? { ...c, known } : c);
+        setDeck({ ...deck, cards: updated });
+        setFlipped(false);
+        setTimeout(() => {
+          if (idx + 1 >= deck.cards.length) setFinished(true);
+          else setIdx(idx + 1);
+        }, 120);
+      }
+
+      const card = deck?.cards[idx];
+      const knownCount = deck?.cards.filter(c => c.known).length ?? 0;
+      const SAMPLES = ['Solar System', 'Ancient Rome', 'Python', 'Climate Change', 'Evolution'];
+
+      return (
+        <div className="page-scroll">
+          <div className="page-inner">
+            <div className="page-header">
+              <div className="page-title">Flashcards</div>
+              <div className="page-desc">Generate flashcard sets on any topic. Click a card to flip it.</div>
+            </div>
+
+            {!deck && (
+              <div className="card mb16">
+                <label>Topic</label>
+                <div className="input-row mb8">
+                  <input className="input" value={topic} onChange={e => setTopic(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && generate()}
+                    placeholder="e.g. Solar System, Ancient Rome, Machine Learning..." />
+                  <button className="btn btn-primary" onClick={generate} disabled={loading || !topic.trim()}>
+                    {loading ? 'Generating…' : 'Generate'}
+                  </button>
+                </div>
+                {error && <div className="error-msg">{error}</div>}
+                <div className="chips">
+                  {SAMPLES.map(s => <button key={s} className="chip" onClick={() => setTopic(s)}>{s}</button>)}
+                </div>
+              </div>
+            )}
+
+            {deck && !finished && card && (
+              <div>
+                <div className="quiz-progress">
+                  <span>{idx + 1} / {deck.cards.length} cards</span>
+                  <span style={{ color: 'var(--success)' }}>{knownCount} known</span>
+                </div>
+                <div className="progress-bar-track mb16"><div className="progress-bar-fill" style={{ width: `${(idx / deck.cards.length) * 100}%` }} /></div>
+
+                <div className="flashcard" onClick={() => setFlipped(f => !f)}>
+                  {!flipped ? (
+                    <div>
+                      <div className="flashcard-label">Front</div>
+                      <div className="flashcard-text">{card.front}</div>
+                      <div className="flashcard-hint">Tap to reveal answer</div>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="flashcard-label answer">Answer</div>
+                      <div className="flashcard-text">{card.back}</div>
+                    </div>
+                  )}
+                </div>
+
+                {flipped && (
+                  <div className="flashcard-actions mb12">
+                    <button className="btn-still" onClick={() => markAndNext(false)}>Still learning</button>
+                    <button className="btn-knew" onClick={() => markAndNext(true)}>Got it! ✓</button>
+                  </div>
+                )}
+                <button className="back-link" onClick={() => { setDeck(null); setTopic(''); }}>← Start over</button>
+              </div>
+            )}
+
+            {finished && deck && (
+              <div className="card deck-complete">
+                <div className="emoji">🎉</div>
+                <h2>Deck Complete!</h2>
+                <p>You knew <strong>{knownCount}</strong> out of <strong>{deck.cards.length}</strong> cards.</p>
+                <div className="deck-complete-btns">
+                  <button className="btn btn-outline" onClick={() => { setIdx(0); setFlipped(false); setFinished(false); }}>Study Again</button>
+                  <button className="btn btn-primary" onClick={() => { setDeck(null); setTopic(''); }}>New Topic</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ───── SLIDES PAGE ───── */
+    const SLIDE_GRADIENTS = [
+      'linear-gradient(135deg,#4f46e5,#7c3aed)',
+      'linear-gradient(135deg,#2563eb,#06b6d4)',
+      'linear-gradient(135deg,#059669,#0d9488)',
+      'linear-gradient(135deg,#f59e0b,#ef4444)',
+      'linear-gradient(135deg,#db2777,#9333ea)',
+      'linear-gradient(135deg,#7c3aed,#4f46e5)',
+      'linear-gradient(135deg,#0d9488,#059669)',
+      'linear-gradient(135deg,#1d4ed8,#4f46e5)',
+    ];
+
+    function Slides() {
+      const [topic, setTopic] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [slides, setSlides] = useState(null);
+      const [current, setCurrent] = useState(0);
+      const [error, setError] = useState('');
+
+      async function generate() {
+        if (!topic.trim()) return;
+        setLoading(true); setError(''); setSlides(null); setCurrent(0);
+        try {
+          const res = await fetch('/api/slides/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic }) });
+          const data = await res.json();
+          if (!res.ok) { setError(data.error || 'Failed.'); return; }
+          setSlides(data);
+        } catch { setError('Network error.'); }
+        finally { setLoading(false); }
+      }
+
+      const slide = slides?.slides[current];
+      const grad = SLIDE_GRADIENTS[current % SLIDE_GRADIENTS.length];
+      const SAMPLES = ['French Revolution', 'Climate Change', 'Blockchain', 'Human Brain', 'Space Exploration'];
+
+      return (
+        <div className="page-scroll">
+          <div className="page-inner">
+            <div className="page-header">
+              <div className="page-title">Slide Maker</div>
+              <div className="page-desc">Generate a presentation on any topic using Wikipedia content.</div>
+            </div>
+
+            {!slides && (
+              <div className="card mb16">
+                <label>Topic</label>
+                <div className="input-row mb8">
+                  <input className="input" value={topic} onChange={e => setTopic(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && generate()}
+                    placeholder="e.g. The French Revolution, Blockchain, Climate change..." />
+                  <button className="btn btn-primary" onClick={generate} disabled={loading || !topic.trim()}>
+                    {loading ? 'Generating…' : 'Generate Slides'}
+                  </button>
+                </div>
+                {error && <div className="error-msg">{error}</div>}
+                <div className="chips">
+                  {SAMPLES.map(s => <button key={s} className="chip" onClick={() => setTopic(s)}>{s}</button>)}
+                </div>
+              </div>
+            )}
+
+            {slides && slide && (
+              <div>
+                <div className="quiz-progress mb12">
+                  <span>Slide {current + 1} of {slides.slide_count}</span>
+                  <span>{slides.article_title}</span>
+                </div>
+
+                <div className="slide-viewer" style={{ background: grad }}>
+                  {slide.type === 'title' && <span className="slide-tag">Introduction</span>}
+                  {slide.type === 'summary' && <span className="slide-tag">Summary</span>}
+                  <div className="slide-title">{slide.title}</div>
+                  {slide.content && <div className="slide-content">{slide.content}</div>}
+                  {slide.bullet_points?.length > 0 && (
+                    <ul className="slide-bullets">
+                      {slide.bullet_points.map((b, i) => <li key={i}>{b}</li>)}
+                    </ul>
+                  )}
+                  <div className="slide-source">Source: Wikipedia · {slides.article_title}</div>
+                </div>
+
+                <div className="slide-controls">
+                  <button className="btn btn-outline" onClick={() => setCurrent(Math.max(0, current - 1))} disabled={current === 0}>← Prev</button>
+                  <div className="slide-dots">
+                    {slides.slides.map((_, i) => <button key={i} className={`slide-dot${i === current ? ' active' : ''}`} onClick={() => setCurrent(i)} />)}
+                  </div>
+                  <button className="btn btn-outline" onClick={() => setCurrent(Math.min(slides.slide_count - 1, current + 1))} disabled={current === slides.slide_count - 1}>Next →</button>
+                </div>
+
+                <div className="slide-list mb12">
+                  {slides.slides.map((s, i) => (
+                    <button key={i} className={`slide-list-item${i === current ? ' active' : ''}`} onClick={() => setCurrent(i)}>
+                      {i + 1}. {s.title}
+                    </button>
+                  ))}
+                </div>
+                <button className="back-link" onClick={() => { setSlides(null); setTopic(''); }}>← Generate new slides</button>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ───── FILE ANALYZE PAGE ───── */
+    function FileAnalyze() {
+      const [text, setText] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [result, setResult] = useState(null);
+      const [error, setError] = useState('');
+      const fileRef = useRef(null);
+
+      function handleFile(e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = ev => setText(ev.target.result);
+        reader.readAsText(file);
+      }
+
+      async function analyze() {
+        if (text.length < 50) { setError('Please provide at least 50 characters.'); return; }
+        setLoading(true); setError(''); setResult(null);
+        try {
+          const res = await fetch('/api/analyze/file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+          const data = await res.json();
+          if (!res.ok) { setError(data.error || 'Analysis failed.'); return; }
+          setResult(data);
+        } catch { setError('Network error.'); }
+        finally { setLoading(false); }
+      }
+
+      const wordCount = text.split(/\s+/).filter(Boolean).length;
+
+      return (
+        <div className="page-scroll">
+          <div className="page-inner">
+            <div className="page-header">
+              <div className="page-title">Analyze File / Notes</div>
+              <div className="page-desc">Paste text or upload a .txt file to get keywords, reading level, and a summary.</div>
+            </div>
+
+            <div className="card mb16">
+              <div className="upload-row">
+                <button className="file-label-btn" onClick={() => fileRef.current?.click()}>📁 Upload .txt file</button>
+                <span style={{ fontSize: 12, color: 'var(--text2)' }}>or paste below</span>
+                <input ref={fileRef} type="file" accept=".txt,.md,.csv" style={{ display: 'none' }} onChange={handleFile} />
+              </div>
+              <div className="textarea-wrapper mb8">
+                <textarea className="textarea" rows={7} value={text} onChange={e => setText(e.target.value)}
+                  placeholder="Paste your notes, article, essay, or any text here..." />
+              </div>
+              <div className="analysis-footer">
+                <span className="word-count">{wordCount} words</span>
+                <button className="btn btn-primary" onClick={analyze} disabled={loading || text.length < 50}>
+                  {loading ? 'Analyzing…' : 'Analyze Text'}
+                </button>
+              </div>
+              {error && <div className="error-msg mt10">{error}</div>}
+            </div>
+
+            {result && (
+              <div>
+                <div className="stats-grid mb12">
+                  {[{ label: 'Words', val: result.word_count }, { label: 'Sentences', val: result.sentence_count }, { label: 'Paragraphs', val: result.paragraph_count }, { label: 'Level', val: result.reading_level.split(' ')[0] }].map(s => (
+                    <div key={s.label} className="stat-card"><div className="stat-val">{s.val}</div><div className="stat-label">{s.label}</div></div>
+                  ))}
+                </div>
+                <div className="card mb12">
+                  <div className="section-title">Reading Level</div>
+                  <div style={{ fontSize: 13, color: 'var(--text2)' }}>{result.reading_level}</div>
+                </div>
+                <div className="card mb12">
+                  <div className="section-title">Top Keywords</div>
+                  <div className="keywords">
+                    {result.top_keywords.map(k => (
+                      <span key={k.word} className="kw-tag">{k.word} <span className="kw-count">×{k.count}</span></span>
+                    ))}
+                  </div>
+                </div>
+                <div className="card mb12">
+                  <div className="section-title">Summary (first 3 sentences)</div>
+                  <div style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.7 }}>{result.summary}</div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ───── RESUME PAGE ───── */
+    const FB_STYLES = {
+      success: 'fb-success', warning: 'fb-warning', error: 'fb-error', info: 'fb-info',
+    };
+    const FB_ICONS = { success: '✅', warning: '⚠️', error: '❌', info: '💡' };
+
+    function Resume() {
+      const [text, setText] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [result, setResult] = useState(null);
+      const [error, setError] = useState('');
+      const fileRef = useRef(null);
+
+      function handleFile(e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = ev => setText(ev.target.result);
+        reader.readAsText(file);
+      }
+
+      async function analyze() {
+        if (text.length < 100) { setError('Please provide at least 100 characters.'); return; }
+        setLoading(true); setError(''); setResult(null);
+        try {
+          const res = await fetch('/api/analyze/resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+          const data = await res.json();
+          if (!res.ok) { setError(data.error || 'Analysis failed.'); return; }
+          setResult(data);
+        } catch { setError('Network error.'); }
+        finally { setLoading(false); }
+      }
+
+      const wordCount = text.split(/\s+/).filter(Boolean).length;
+      const grade = result?.grade?.toLowerCase();
+      const fillClass = { a: 'fill-a', b: 'fill-b', c: 'fill-c', d: 'fill-d' }[grade] || 'fill-c';
+
+      return (
+        <div className="page-scroll">
+          <div className="page-inner">
+            <div className="page-header">
+              <div className="page-title">Resume Analyzer</div>
+              <div className="page-desc">Paste your resume or upload a .txt file for instant feedback and a score out of 100.</div>
+            </div>
+
+            <div className="card mb16">
+              <div className="upload-row">
+                <button className="file-label-btn" onClick={() => fileRef.current?.click()}>📁 Upload resume (.txt)</button>
+                <span style={{ fontSize: 12, color: 'var(--text2)' }}>or paste below</span>
+                <input ref={fileRef} type="file" accept=".txt,.md" style={{ display: 'none' }} onChange={handleFile} />
+              </div>
+              <div className="textarea-wrapper mb8">
+                <textarea className="textarea" rows={8} value={text} onChange={e => setText(e.target.value)}
+                  placeholder={"Paste your resume content here...\n\nInclude sections like:\n- Contact Info\n- Summary\n- Experience\n- Education\n- Skills"} />
+              </div>
+              <div className="analysis-footer">
+                <span className="word-count">{wordCount} words</span>
+                <button className="btn btn-primary" onClick={analyze} disabled={loading || text.length < 100}>
+                  {loading ? 'Analyzing…' : 'Analyze Resume'}
+                </button>
+              </div>
+              {error && <div className="error-msg mt10">{error}</div>}
+            </div>
+
+            {result && (
+              <div>
+                <div className="card mb12">
+                  <div className="score-card">
+                    <div className={`score-num ${grade}`}>{result.score}</div>
+                    <div className="score-divider" />
+                    <div>
+                      <div className={`score-grade ${grade}`}>{result.grade}</div>
+                      <div className="score-grade-label">{result.grade_label}</div>
+                      <div className="score-words">{result.word_count} words</div>
+                    </div>
+                    <div className="score-bar-wrap">
+                      <div className="score-bar-track">
+                        <div className={`score-bar-fill ${fillClass}`} style={{ width: `${result.score}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {(result.found_skills.length > 0 || result.found_action_verbs.length > 0) && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+                    {result.found_skills.length > 0 && (
+                      <div className="card">
+                        <div className="section-title mb8">Skills Detected</div>
+                        <div className="tags-row">
+                          {result.found_skills.map(s => <span key={s} className="tag tag-skill">{s}</span>)}
+                        </div>
+                      </div>
+                    )}
+                    {result.found_action_verbs.length > 0 && (
+                      <div className="card">
+                        <div className="section-title mb8">Action Verbs</div>
+                        <div className="tags-row">
+                          {result.found_action_verbs.map(v => <span key={v} className="tag tag-verb" style={{ textTransform: 'capitalize' }}>{v}</span>)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="section-title mb8">Detailed Feedback</div>
+                {result.feedback.map((f, i) => (
+                  <div key={i} className={`fb-item ${FB_STYLES[f.type] || 'fb-info'}`}>
+                    <span className="fb-icon">{FB_ICONS[f.type] || '💡'}</span>
+                    <div>
+                      <div className="fb-title">{f.title}</div>
+                      <div className="fb-detail">{f.detail}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ───── PROGRESS PAGE ───── */
+    const ACT_META = {
+      chat:        { label: 'Chat',         cls: 'act-chat',         emoji: '💬' },
+      quiz:        { label: 'Quiz',         cls: 'act-quiz',         emoji: '🧠' },
+      flashcard:   { label: 'Flashcards',   cls: 'act-flashcard',    emoji: '🃏' },
+      slides:      { label: 'Slides',       cls: 'act-slides',       emoji: '📊' },
+      file_analyze:{ label: 'File Analysis',cls: 'act-file_analyze', emoji: '📄' },
+      resume:      { label: 'Resume',       cls: 'act-resume',       emoji: '📋' },
+    };
+
+    function timeAgo(iso) {
+      const diff = Date.now() - new Date(iso).getTime();
+      const m = Math.floor(diff / 60000);
+      if (m < 1) return 'just now';
+      if (m < 60) return `${m}m ago`;
+      const h = Math.floor(m / 60);
+      if (h < 24) return `${h}h ago`;
+      return `${Math.floor(h / 24)}d ago`;
+    }
+
+    function Progress() {
+      const [data, setData] = useState(null);
+      const [loading, setLoading] = useState(true);
+
+      useEffect(() => {
+        fetch('/api/progress').then(r => r.json()).then(setData).finally(() => setLoading(false));
+      }, []);
+
+      if (loading) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text2)' }}>Loading progress…</div>;
+      if (!data || data.total_activities === 0) return (
+        <div className="page-scroll"><div className="page-inner">
+          <div className="empty-state">
+            <div className="emoji">📈</div>
+            <h2>No activity yet</h2>
+            <p>Start chatting, take a quiz, or generate flashcards to track your progress here.</p>
+          </div>
+        </div></div>
+      );
+
+      const maxCount = Math.max(...data.by_type.map(b => b.count), 1);
+      return (
+        <div className="page-scroll">
+          <div className="page-inner">
+            <div className="page-header">
+              <div className="page-title">Your Progress</div>
+              <div className="page-desc">Track everything you've learned across all features.</div>
+            </div>
+
+            <div className="stats-grid-3 mb16">
+              {[
+                { label: 'Total Activities', val: data.total_activities, emoji: '⚡' },
+                { label: 'Topics Studied',   val: data.topics_studied,   emoji: '📚' },
+                { label: 'Quizzes Taken',    val: data.quiz_count,       emoji: '🧠' },
+                { label: 'Avg Quiz Score',   val: data.avg_quiz_score_pct != null ? `${data.avg_quiz_score_pct}%` : '—', emoji: '🎯' },
+                { label: 'Flashcard Decks',  val: data.flashcard_decks,  emoji: '🃏' },
+                { label: 'Slides Created',   val: data.slides_generated, emoji: '📊' },
+              ].map(s => (
+                <div key={s.label} className="stat-card2">
+                  <div className="stat-emoji">{s.emoji}</div>
+                  <div className="stat-val2">{s.val}</div>
+                  <div className="stat-label2">{s.label}</div>
+                </div>
+              ))}
+            </div>
+
+            {data.by_type.length > 0 && (
+              <div className="card mb12">
+                <div className="section-title mb12">Activity Breakdown</div>
+                {data.by_type.map(b => {
+                  const meta = ACT_META[b.activity_type] || { label: b.activity_type, emoji: '📌' };
+                  return (
+                    <div key={b.activity_type} className="breakdown-row">
+                      <div className="breakdown-label">
+                        <span>{meta.emoji} {meta.label}</span>
+                        <span>{b.count}</span>
+                      </div>
+                      <div className="progress-bar-track"><div className="progress-bar-fill" style={{ width: `${Math.round(b.count / maxCount * 100)}%` }} /></div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {data.recent_activities.length > 0 && (
+              <div className="card">
+                <div className="section-title mb12">Recent Activity</div>
+                {data.recent_activities.map(act => {
+                  const meta = ACT_META[act.activity_type] || { label: act.activity_type, cls: '', emoji: '📌' };
+                  return (
+                    <div key={act.id} className="activity-row">
+                      <span className={`act-type ${meta.cls}`}>{meta.emoji} {meta.label}</span>
+                      <span className="act-topic">{act.topic}</span>
+                      {act.score != null && act.total != null && <span className="act-score">{act.score}/{act.total}</span>}
+                      <span className="act-time">{timeAgo(act.created_at)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ───── ROOT APP ───── */
+    function App() {
+      const [page, setPage] = useState('chat');
+      const pages = { chat: Chat, quiz: Quiz, flashcards: Flashcards, slides: Slides, upload: FileAnalyze, resume: Resume, progress: Progress };
+      const Page = pages[page] || Chat;
+      return (
+        <div className="layout">
+          <Navbar page={page} setPage={setPage} />
+          <div className="main-content">
+            <Page />
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
